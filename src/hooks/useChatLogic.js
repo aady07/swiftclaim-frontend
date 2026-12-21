@@ -1,7 +1,7 @@
 import { useChatState } from './useChatState';
 import { useFileUpload } from './useFileUpload';
 import { useCustomSpeechRecognition } from './useSpeechRecognition';
-import { useSpeechService } from '../services/speechService';
+import { useSpeechService, stopSpeaking } from '../services/speechService';
 import { useEmotionService } from '../services/emotionService';
 import { useMessageService } from '../services/messageService';
 import { useUIStateService } from '../services/uiStateService';
@@ -30,12 +30,19 @@ export const useChatLogic = (language, options = {}) => {
     setShowImageUpload,
     showCarInput,
     setShowCarInput,
-    toggleMute,
+    toggleMute: toggleMuteState,
     isVoiceProcessing,
     setIsVoiceProcessing
   } = useUIStateService();
 
-  const t = (englishText, hindiText, teluguText = englishText) => {
+  // Muting should silence the bot immediately, not after the current reply finishes.
+  const toggleMute = () => {
+    if (!isMuted) stopSpeaking();
+    toggleMuteState();
+  };
+
+  const t = (englishText, hindiText, teluguText = englishText, vietnameseText = englishText) => {
+    if (language === "vi") return vietnameseText;
     if (language === "hi") return hindiText;
     if (language === "te") return teluguText;
     return englishText;
@@ -109,7 +116,8 @@ export const useChatLogic = (language, options = {}) => {
       const uploadMessage = t(
         "I understand you want to file a claim for your vehicle. I'll help you with that. Please upload a clear photo of the damage using one of the buttons below.",
         "मैं समझता हूं कि आप अपने वाहन के लिए दावा दर्ज करना चाहते हैं। मैं आपकी मदद करूंगा। कृपया नीचे दिए गए बटनों में से किसी एक का उपयोग करके क्षति की एक स्पष्ट तस्वीर अपलोड करें।",
-        "మీరు మీ వాహనానికి క్లైమ్ చేయాలని కోరుకుంటున్నారని అర్థం చేసుకున్నాను. నేను మీకు సహాయం చేస్తాను. కింద ఉన్న బటన్లలో ఏదో ఒకదాన్ని ఉపయోగించి దెబ్బతిన్న భాగాల క్లియర్ ఫోటోను అప్‌లోడ్ చేయండి."
+        "మీరు మీ వాహనానికి క్లైమ్ చేయాలని కోరుకుంటున్నారని అర్థం చేసుకున్నాను. నేను మీకు సహాయం చేస్తాను. కింద ఉన్న బటన్లలో ఏదో ఒకదాన్ని ఉపయోగించి దెబ్బతిన్న భాగాల క్లియర్ ఫోటోను అప్‌లోడ్ చేయండి.",
+        "Tôi hiểu bạn muốn yêu cầu bồi thường cho xe của mình. Tôi sẽ hỗ trợ bạn ngay. Vui lòng tải lên một bức ảnh rõ nét về chỗ hư hỏng bằng một trong các nút bên dưới."
       );
       
       setIsTyping(true);
@@ -218,7 +226,8 @@ export const useChatLogic = (language, options = {}) => {
       const errorMessage = t(
         "I apologize, but I'm having trouble processing your request right now. Please try again.",
         "मैं क्षमा चाहता हूं, लेकिन मुझे आपके अनुरोध को संसाधित करने में परेशानी हो रही है। कृपया पुनः प्रयास करें।",
-        "క్షమించండి, నేను ఇప్పుడు మీ అభ్యర్థనను ప్రాసెస్ చేయడంలో ఇబ్బంది పడుతున్నాను. దయచేసి మరోసారి ప్రయత్నించండి."
+        "క్షమించండి, నేను ఇప్పుడు మీ అభ్యర్థనను ప్రాసెస్ చేయడంలో ఇబ్బంది పడుతున్నాను. దయచేసి మరోసారి ప్రయత్నించండి.",
+        "Rất xin lỗi, hiện tôi đang gặp sự cố khi xử lý yêu cầu của bạn. Vui lòng thử lại."
       );
       
       addMessage(errorMessage, true);
@@ -264,7 +273,8 @@ export const useChatLogic = (language, options = {}) => {
     const carDetailsMessage = t(
       "Please provide your car's make and model separated by a comma. For example: Maruti,Swift",
       "कृपया अपनी कार का मेक और मॉडल कॉमा से अलग करके प्रदान करें। उदाहरण के लिए: Maruti,Swift",
-      "దయచేసి మీ కార్ యొక్క మేక్ మరియు మోడల్‌ను కామాతో వేరు చేసి ఇవ్వండి. ఉదాహరణ: Maruti, Swift"
+      "దయచేసి మీ కార్ యొక్క మేక్ మరియు మోడల్‌ను కామాతో వేరు చేసి ఇవ్వండి. ఉదాహరణ: Maruti, Swift",
+      "Vui lòng cho biết hãng xe và mẫu xe, cách nhau bằng dấu phẩy. Ví dụ: Toyota,Vios"
     );
 
     setIsTyping(true);
