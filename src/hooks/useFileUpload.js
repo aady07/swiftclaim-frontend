@@ -7,7 +7,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
   const [uploadStatus, setUploadStatus] = useState("idle");
   const fileInputRef = useRef(null);
 
-  const t = (englishText, hindiText, teluguText = englishText) => {
+  const t = (englishText, hindiText, teluguText = englishText, vietnameseText = englishText) => {
+    if (language === "vi") return vietnameseText;
     if (language === "hi") return hindiText;
     if (language === "te") return teluguText;
     return englishText;
@@ -23,7 +24,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
       const errorMessage = t(
         "Please provide car make and model separated by comma (e.g., Maruti,Swift)",
         "कृपया कार का मेक और मॉडल कॉमा से अलग करके दें (जैसे, Maruti,Swift)",
-        "దయచేసి కార్ మేక్ మరియు మోడల్‌ను కామాతో వేరు చేసి ఇవ్వండి (ఉదా., Maruti, Swift)"
+        "దయచేసి కార్ మేక్ మరియు మోడల్‌ను కామాతో వేరు చేసి ఇవ్వండి (ఉదా., Maruti, Swift)",
+        "Vui lòng nhập hãng xe và mẫu xe, cách nhau bằng dấu phẩy (ví dụ: Toyota,Vios)"
       );
       
       setUploadStatus("idle");
@@ -47,7 +49,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
       const errorMessage = t(
         "Please provide both car make and model",
         "कृपया कार का मेक और मॉडल दोनों प्रदान करें",
-        "దయచేసి కార్ మేక్ మరియు మోడల్ రెండింటినీ ఇవ్వండి"
+        "దయచేసి కార్ మేక్ మరియు మోడల్ రెండింటినీ ఇవ్వండి",
+        "Vui lòng cung cấp cả hãng xe và mẫu xe"
       );
       
       setIsTyping(true);
@@ -72,7 +75,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
     const processingMessage = t(
       "I'm analyzing your vehicle damage. This will take just a moment...",
       "मैं आपके वाहन की क्षति का विश्लेषण कर रहा हूं। इसमें कुछ समय लगेगा...",
-      "నేను మీ వాహన నష్టాన్ని విశ్లేషిస్తున్నాను. ఇది కేవలం కొద్దిసేపు పడుతుంది..."
+      "నేను మీ వాహన నష్టాన్ని విశ్లేషిస్తున్నాను. ఇది కేవలం కొద్దిసేపు పడుతుంది...",
+      "Tôi đang phân tích hư hỏng trên xe của bạn. Việc này chỉ mất một chút thời gian..."
     );
     
     setIsTyping(true);
@@ -174,7 +178,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
         let detailedMessage = t(
           `Based on my analysis:\n\n🔍 Damage Status: ${damageStatus}\n`,
           `मेरे विश्लेषण के अनुसार:\n\n🔍 क्षति स्थिति: ${damageStatus}\n`,
-          `నా విశ్లేషణ ఆధారంగా:\n\n🔍 నష్టం స్థితి: ${damageStatus}\n`
+          `నా విశ్లేషణ ఆధారంగా:\n\n🔍 నష్టం స్థితి: ${damageStatus}\n`,
+          `Dựa trên phân tích của tôi:\n\n🔍 Tình trạng hư hỏng: ${damageStatus}\n`
         );
 
         // Add confidence score if available
@@ -182,7 +187,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
           detailedMessage += t(
             `📊 Confidence: ${confidenceScore}%\n\n`,
             `📊 विश्वास: ${confidenceScore}%\n\n`,
-            `📊 నమ్మకం: ${confidenceScore}%\n\n`
+            `📊 నమ్మకం: ${confidenceScore}%\n\n`,
+            `📊 Độ tin cậy: ${confidenceScore}%\n\n`
           );
         } else {
           detailedMessage += "\n";
@@ -193,14 +199,15 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
           detailedMessage += t(
             "🚗 Damaged Parts:\n",
             "🚗 क्षतिग्रस्त भाग:\n",
-            "🚗 దెబ్బతిన్న భాగాలు:\n"
+            "🚗 దెబ్బతిన్న భాగాలు:\n",
+            "🚗 Các bộ phận bị hư hỏng:\n"
           );
           
           damagedParts.forEach((part, index) => {
             const formattedPart = part.split('-').map(word => 
               word.charAt(0).toUpperCase() + word.slice(1)
             ).join(' ');
-            const priceRange = costEstimates[index] || t("Price not available", "मूल्य उपलब्ध नहीं", "ధర అందుబాటులో లేదు");
+            const priceRange = costEstimates[index] || t("Price not available", "मूल्य उपलब्ध नहीं", "ధర అందుబాటులో లేదు", "Chưa có giá");
             
             detailedMessage += `• ${formattedPart}: ₹${priceRange}\n`;
           });
@@ -209,7 +216,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
         detailedMessage += t(
           "\nWould you like to know anything else about your claim?",
           "\nक्या आप अपने दावे के बारे में कुछ और जानना चाहेंगे?",
-          "\nమీ క్లెయిమ్ గురించి మరేదైనా తెలుసుకోవాలనుకుంటున్నారా?"
+          "\nమీ క్లెయిమ్ గురించి మరేదైనా తెలుసుకోవాలనుకుంటున్నారా?",
+          "\nBạn có muốn biết thêm điều gì về yêu cầu bồi thường của mình không?"
         );
 
         setIsTyping(false);
@@ -224,7 +232,8 @@ export const useFileUpload = (language, { addMessage, speak, setIsTyping, setIsT
       const errorMessage = t(
         "I'm having trouble analyzing your claim right now. You can tap Submit again to retry.",
         "मुझे अभी आपके दावे का विश्लेषण करने में समस्या हो रही है। आप फिर से प्रयास करने के लिए सबमिट दबा सकते हैं।",
-        "ప్రస్తుతం మీ క్లెయిమ్‌ను విశ్లేషించడంలో ఇబ్బంది ఎదుర్కొంటున్నాను. మళ్లీ ప్రయత్నించడానికి Submit పై ట్యాప్ చేయండి."
+        "ప్రస్తుతం మీ క్లెయిమ్‌ను విశ్లేషించడంలో ఇబ్బంది ఎదుర్కొంటున్నాను. మళ్లీ ప్రయత్నించడానికి Submit పై ట్యాప్ చేయండి.",
+        "Hiện tôi đang gặp sự cố khi phân tích yêu cầu bồi thường của bạn. Bạn có thể nhấn Gửi để thử lại."
       );
 
       // Don't clear selections or re-open upload UI; allow quick retry with same inputs

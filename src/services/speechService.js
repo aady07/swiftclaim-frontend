@@ -1,5 +1,173 @@
 import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition';
-import { getLanguageLocale } from '../utils/languageUtils';
+import { getLanguageLocale, getLanguageTtsVoice, usesBackendSTT } from '../utils/languageUtils';
+
+// ---------------------------------------------------------------------------
+// Text-to-speech playback pipeline (shared by every hook instance)
+//
+// To keep latency low, a reply is split into sentence-sized chunks. All chunks are requested
+// in parallel and played back in order, so the first sentence starts as soon as it is ready
+// instead of waiting for the whole reply. Recent audio is cached, and a new reply (or muting)
+// stops whatever is currently playing so voices never overlap.
+// ---------------------------------------------------------------------------
+const TTS_URL = 'https://uat-api.miraista.com/api/speech/tts';
+const TTS_CACHE_LIMIT = 40;
+const FIRST_CHUNK_TARGET = 80;  // keep the first chunk short so audio starts quickly
+const CHUNK_TARGET = 260;       // later chunks can be longer for smoother prosody
+const SENTENCE_TERMINATORS = '.!?…।';
+const ttsCache = new Map();     // key -> Promise<objectUrl | null>
+let playbackToken = 0;
+let currentPlayback = null;     // { audio, finish }
+
+const hasSpeakableContent = (s) => /[\p{L}\p{N}]/u.test(s);
+
+// Split on sentence terminators that are followed by whitespace (so "98.5%" or "v1.2" stay intact)
+// and on line breaks.
+const splitIntoSentences = (text) => {
+  const sentences = [];
+  let current = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\n') {
+      if (current.trim()) sentences.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+    const next = text[i + 1];
+    if (SENTENCE_TERMINATORS.includes(ch) && (next === undefined || /\s/.test(next))) {
+      sentences.push(current.trim());
+      current = '';
+    }
+  }
+  if (current.trim()) sentences.push(current.trim());
+  return sentences;
+};
+
+// Break a very long sentence at commas so a single run-on sentence doesn't delay playback.
+const splitLongSentence = (sentence) => {
+  if (sentence.length <= CHUNK_TARGET) return [sentence];
+  const parts = [];
+  let current = '';
+  sentence.split(/(?:,\s+)/).forEach((piece, idx, arr) => {
+    const withComma = idx < arr.length - 1 ? `${piece},` : piece;
+    if (current && (current.length + withComma.length + 1) > CHUNK_TARGET) {
+      parts.push(current);
+      current = withComma;
+    } else {
+      current = current ? `${current} ${withComma}` : withComma;
+    }
+  });
+  if (current) parts.push(current);
+  return parts;
+};
+
+export const splitTextForSpeech = (text) => {
+  if (!text || typeof text !== 'string') return [];
+  const pieces = splitIntoSentences(text)
+    .flatMap(splitLongSentence)
+    .filter(hasSpeakableContent);
+
+  const chunks = [];
+  let current = '';
+  pieces.forEach((piece) => {
+    const target = chunks.length === 0 ? FIRST_CHUNK_TARGET : CHUNK_TARGET;
+    if (current && (current.length + piece.length + 1) > target) {
+      chunks.push(current);
+      current = piece;
+    } else {
+      current = current ? `${current} ${piece}` : piece;
+    }
+  });
+  if (current) chunks.push(current);
+  return chunks;
+};
+
+const fetchSpeechAudioUrl = (text, locale, voice) => {
+  const key = `${locale}|${voice || ''}|${text}`;
+  if (ttsCache.has(key)) {
+    const cached = ttsCache.get(key);
+    ttsCache.delete(key);
+    ttsCache.set(key, cached); // refresh LRU position
+    return cached;
+  }
+
+  const formData = new FormData();
+  formData.append('text', text);
+  formData.append('language', locale);
+  if (voice) formData.append('voice', voice);
+  console.log('[TTS] Sending request to /speech/tts', { url: TTS_URL, payload: { text, language: locale, voice } });
+
+  const request = fetch(TTS_URL, { method: 'POST', body: formData })
+    .then((response) => {
+      if (!response.ok) throw new Error(`TTS API error: ${response.status}`);
+      return response.blob();
+    })
+    .then((blob) => (blob && blob.size ? URL.createObjectURL(blob) : null))
+    .catch((err) => {
+      console.error('TTS error:', err);
+      ttsCache.delete(key); // don't cache failures
+      return null;
+    });
+
+  ttsCache.set(key, request);
+  while (ttsCache.size > TTS_CACHE_LIMIT) {
+    const oldestKey = ttsCache.keys().next().value;
+    const oldest = ttsCache.get(oldestKey);
+    ttsCache.delete(oldestKey);
+    oldest.then((url) => url && URL.revokeObjectURL(url));
+  }
+  return request;
+};
+
+export const stopSpeaking = () => {
+  playbackToken += 1;
+  if (currentPlayback) {
+    const { audio, finish } = currentPlayback;
+    currentPlayback = null;
+    try {
+      audio.pause();
+    } catch (err) {
+      // ignore
+    }
+    finish();
+  }
+};
+
+const playAudioUrl = (url, token) => new Promise((resolve) => {
+  if (token !== playbackToken) {
+    resolve();
+    return;
+  }
+  const audio = new window.Audio(url);
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (currentPlayback && currentPlayback.audio === audio) currentPlayback = null;
+    resolve();
+  };
+  currentPlayback = { audio, finish };
+  audio.onended = finish;
+  audio.onerror = finish;
+  const playPromise = audio.play();
+  if (playPromise && typeof playPromise.catch === 'function') {
+    playPromise.catch((err) => {
+      console.warn('[TTS] Audio playback was blocked or failed:', err);
+      finish();
+    });
+  }
+});
+
+const playSpeechChunks = async (chunks, locale, voice) => {
+  stopSpeaking(); // a new reply replaces anything still playing
+  const token = playbackToken;
+  const audioUrls = chunks.map((chunk) => fetchSpeechAudioUrl(chunk, locale, voice));
+  for (let i = 0; i < audioUrls.length; i++) {
+    const url = await audioUrls[i];
+    if (token !== playbackToken) return; // interrupted (new reply or muted)
+    if (url) await playAudioUrl(url, token);
+  }
+};
 
 // Browser SpeechRecognition state (for Hindi and English)
 let isProcessing = false;
@@ -10,7 +178,7 @@ const MIN_SPEECH_DURATION = 500; // Minimum duration in ms to consider as valid 
 let isSending = false; // Flag to prevent multiple sends
 let finalTranscriptBuffer = ''; // Buffer for final transcript
 
-// Audio recording for backend STT (for Telugu only)
+// Audio recording for backend STT (Telugu, Vietnamese)
 let isRecording = false;
 let mediaRecorder = null;
 let audioChunks = [];
@@ -19,37 +187,22 @@ let recordingStartTime = 0;
 
 export const useSpeechService = (language) => {
   const { transcript, listening, resetTranscript, browserSupportsSpeechRecognition } = useSpeechRecognition();
-  const t = (englishText, hindiText, teluguText = englishText) => {
+  const t = (englishText, hindiText, teluguText = englishText, vietnameseText = englishText) => {
+    if (language === "vi") return vietnameseText;
     if (language === "hi") return hindiText;
     if (language === "te") return teluguText;
     return englishText;
   };
 
-  // Check if we should use backend STT (Telugu) or browser SpeechRecognition (Hindi/English)
-  const useBackendSTT = language === "te";
+  // Backend STT (Telugu, Vietnamese) or browser SpeechRecognition (Hindi/English)
+  const useBackendSTT = usesBackendSTT(language);
 
   const speak = async (text, isMuted) => {
     if (isMuted) return;
     try {
-      const formData = new FormData();
-      formData.append('text', text);
-      formData.append('language', getLanguageLocale(language));
-      console.log('[TTS] Sending request to /speech/tts', {
-        url: 'https://uat-api.miraista.com/api/speech/tts',
-        payload: {
-          text,
-          language: getLanguageLocale(language)
-        }
-      });
-      const response = await fetch('https://uat-api.miraista.com/api/speech/tts', {
-        method: 'POST',
-        body: formData
-      });
-      if (!response.ok) throw new Error('TTS API error');
-      const audioBlob = await response.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
-      const audio = new window.Audio(audioUrl);
-      audio.play();
+      const chunks = splitTextForSpeech(text);
+      if (!chunks.length) return;
+      await playSpeechChunks(chunks, getLanguageLocale(language), getLanguageTtsVoice(language));
     } catch (err) {
       console.error('TTS error:', err);
     }
@@ -233,7 +386,7 @@ export const useSpeechService = (language) => {
   const startListening = async (setIsListening) => {
     console.log('[Voice] startListening requested', { language, useBackendSTT });
 
-    // Route to backend STT for Telugu
+    // Route to backend STT (Telugu, Vietnamese)
     if (useBackendSTT) {
       if (isRecording) {
         console.log('[Voice] startListening aborted: already recording');
@@ -242,13 +395,14 @@ export const useSpeechService = (language) => {
       
       try {
         audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        console.log('[Voice] Microphone access granted for recording (Telugu - Backend STT)');
+        console.log('[Voice] Microphone access granted for recording (Backend STT)');
       } catch (error) {
         console.error('[Voice] Microphone access error:', error);
         alert(t(
           "Microphone access is required for voice input.",
           "वॉइस इनपुट के लिए माइक्रोफोन एक्सेस आवश्यक है।",
-          "వాయిస్ ఇన్‌పుట్ కోసం మైక్రోఫోన్ యాక్సెస్ అవసరం."
+          "వాయిస్ ఇన్‌పుట్ కోసం మైక్రోఫోన్ యాక్సెస్ అవసరం.",
+          "Cần cấp quyền truy cập micrô để nhập bằng giọng nói."
         ));
         return;
       }
@@ -271,7 +425,8 @@ export const useSpeechService = (language) => {
           alert(t(
             "There was an error while recording. Please try again.",
             "रिकॉर्डिंग में त्रुटि हुई। कृपया पुनः प्रयास करें।",
-            "రికార్డింగ్‌లో లోపం వచ్చింది. దయచేసి మరోసారి ప్రయత్నించండి."
+            "రికార్డింగ్‌లో లోపం వచ్చింది. దయచేసి మరోసారి ప్రయత్నించండి.",
+            "Đã xảy ra lỗi khi ghi âm. Vui lòng thử lại."
           ));
           cleanupRecording();
           setIsListening(false);
@@ -282,13 +437,14 @@ export const useSpeechService = (language) => {
         isRecording = true;
         recordingStartTime = Date.now();
         setIsListening(true);
-        console.log('[Voice] Recording started (Telugu - Backend STT)', { mimeType: mediaRecorder.mimeType });
+        console.log('[Voice] Recording started (Backend STT)', { mimeType: mediaRecorder.mimeType });
       } catch (error) {
         console.error('[Voice] Failed to start MediaRecorder:', error);
         alert(t(
           "Unable to start recording. Please try again.",
           "रिकॉर्डिंग शुरू नहीं हो सकी। कृपया पुनः प्रयास करें।",
-          "రికార్డింగ్‌ను ప్రారంభించలేకపోయాం. దయచేసి మరోసారి ప్రయత్నించండి."
+          "రికార్డింగ్‌ను ప్రారంభించలేకపోయాం. దయచేసి మరోసారి ప్రయత్నించండి.",
+          "Không thể bắt đầu ghi âm. Vui lòng thử lại."
         ));
         cleanupRecording();
         setIsListening(false);
@@ -308,7 +464,8 @@ export const useSpeechService = (language) => {
       alert(t(
         "Your browser does not support speech recognition.",
         "आपका ब्राउज़र स्पीच रिकग्निशन का समर्थन नहीं करता है।",
-        "మీ బ్రౌజర్ స్పీచ్ గుర్తింపును మద్దతు ఇవ్వదు."
+        "మీ బ్రౌజర్ స్పీచ్ గుర్తింపును మద్దతు ఇవ్వదు.",
+        "Trình duyệt của bạn không hỗ trợ nhận dạng giọng nói."
       ));
       return;
     }
@@ -353,7 +510,8 @@ export const useSpeechService = (language) => {
           alert(t(
             "Error starting speech recognition. Please try again.",
             "स्पीच रिकग्निशन शुरू करने में त्रुटि। कृपया पुनः प्रयास करें।",
-            "స్పీచ్ గుర్తింపును ప్రారంభించడంలో లోపం. దయచేసి మరోసారి ప్రయత్నించండి."
+            "స్పీచ్ గుర్తింపును ప్రారంభించడంలో లోపం. దయచేసి మరోసారి ప్రయత్నించండి.",
+            "Không thể khởi động nhận dạng giọng nói. Vui lòng thử lại."
           ));
         }
       })
@@ -363,7 +521,8 @@ export const useSpeechService = (language) => {
         alert(t(
           "Microphone access is required for voice input.",
           "वॉइस इनपुट के लिए माइक्रोफोन एक्सेस आवश्यक है।",
-          "వాయిస్ ఇన్‌పుట్ కోసం మైక్రోఫోన్ యాక్సెస్ అవసరం."
+          "వాయిస్ ఇన్‌పుట్ కోసం మైక్రోఫోన్ యాక్సెస్ అవసరం.",
+          "Cần cấp quyền truy cập micrô để nhập bằng giọng nói."
         ));
       });
   };
@@ -371,7 +530,7 @@ export const useSpeechService = (language) => {
   const stopListening = async (setIsListening, setInput, setProcessingState) => {
     console.log('[Voice] stopListening requested', { language, useBackendSTT, isRecording, isProcessing });
 
-    // Handle backend STT for Telugu
+    // Handle backend STT (Telugu, Vietnamese)
     if (useBackendSTT) {
       if (!isRecording || !mediaRecorder) {
         console.log('[Voice] stopListening aborted: no active recording');
@@ -387,7 +546,7 @@ export const useSpeechService = (language) => {
         mediaRecorder.onstop = async () => {
           try {
             const recordingDuration = Date.now() - recordingStartTime;
-            console.log('[Voice] Recording stopped (Telugu - Backend STT)', {
+            console.log('[Voice] Recording stopped (Backend STT)', {
               chunks: audioChunks.length,
               duration: recordingDuration
             });
@@ -421,7 +580,8 @@ export const useSpeechService = (language) => {
               alert(t(
                 "Sorry, I couldn't understand that. Please try again.",
                 "क्षमा करें, मैं उसे समझ नहीं सका। कृपया पुनः प्रयास करें।",
-                "క్షమించండి, నేను వినలేకపోయాను. దయచేసి మరోసారి ప్రయత్నించండి."
+                "క్షమించండి, నేను వినలేకపోయాను. దయచేసి మరోసారి ప్రయత్నించండి.",
+                "Xin lỗi, tôi chưa nghe rõ. Bạn vui lòng nói lại nhé."
               ));
             }
           } catch (error) {
@@ -429,7 +589,8 @@ export const useSpeechService = (language) => {
             alert(t(
               "There was an error processing your recording. Please try again.",
               "आपकी रिकॉर्डिंग को संसाधित करने में त्रुटि हुई। कृपया पुनः प्रयास करें।",
-              "మీ రికార్డింగ్‌ను ప్రాసెస్ చేయడంలో లోపం వచ్చింది. దయచేసి మరోసారి ప్రయత్నించండి."
+              "మీ రికార్డింగ్‌ను ప్రాసెస్ చేయడంలో లోపం వచ్చింది. దయచేసి మరోసారి ప్రయత్నించండి.",
+              "Đã xảy ra lỗi khi xử lý bản ghi âm của bạn. Vui lòng thử lại."
             ));
             cleanupRecording();
           } finally {

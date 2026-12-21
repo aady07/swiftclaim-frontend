@@ -8,6 +8,8 @@ export const useMessageService = (language) => {
         return "आप एक बड़ी प्रौद्योगिकी कंपनी के लिए एक पेशेवर, सहायक सहायक हैं। हिंदी में जवाब दें।";
       case "te":
         return "మీరు ఒక పెద్ద టెక్నాలజీ కంపెనీకి వృత్తిపరమైన, సహాయక సహాయకులు. తెలుగు లో సమాధానం ఇవ్వండి.";
+      case "vi":
+        return "Bạn là một trợ lý chuyên nghiệp, thân thiện và tận tâm của một công ty công nghệ lớn. Luôn trả lời bằng tiếng Việt tự nhiên, chuẩn xác và có đầy đủ dấu, giống như một nhân viên chăm sóc khách hàng người Việt lịch sự. Câu trả lời sẽ được đọc thành giọng nói, vì vậy hãy trả lời ngắn gọn, rõ ràng, mang tính hội thoại; không dùng markdown, ký hiệu gạch đầu dòng hay biểu tượng cảm xúc.";
       default:
         return "You are a professional, helpful assistant for a large technology company. Respond in English.";
     }
@@ -19,6 +21,8 @@ export const useMessageService = (language) => {
         return "मुझे जवाब देना नहीं आता।";
       case "te":
         return "నేను ఎలా ప్రతిస్పందించాలో తెలియడం లేదు.";
+      case "vi":
+        return "Xin lỗi, tôi chưa biết nên trả lời thế nào.";
       default:
         return "I'm not sure how to respond.";
     }
@@ -30,6 +34,8 @@ export const useMessageService = (language) => {
         return "क्षमा करें, मैं आपके अनुरोध को संसाधित नहीं कर सका। कृपया पुनः प्रयास करें।";
       case "te":
         return "క్షమించండి, నేను ఆ వినతిని ప్రాసెస్ చేయలేకపోయాను. దయచేసి మళ్లీ ప్రయత్నించండి.";
+      case "vi":
+        return "Xin lỗi, tôi không thể xử lý yêu cầu này. Vui lòng thử lại.";
       default:
         return "Sorry, I couldn't process that request. Please try again.";
     }
