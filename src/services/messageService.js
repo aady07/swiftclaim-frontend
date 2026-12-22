@@ -5,13 +5,13 @@ export const useMessageService = (language) => {
   const getSystemPrompt = () => {
     switch (language) {
       case "hi":
-        return "आप एक बड़ी प्रौद्योगिकी कंपनी के लिए एक पेशेवर, सहायक सहायक हैं। हिंदी में जवाब दें।";
+        return "आप एक बड़ी प्रौद्योगिकी कंपनी के लिए एक पेशेवर, सहायक सहायक हैं। हिंदी में जवाब दें। हर जवाब अधिकतम 20-30 शब्दों में, 1-2 छोटे वाक्यों में दें, सूची का उपयोग न करें।";
       case "te":
-        return "మీరు ఒక పెద్ద టెక్నాలజీ కంపెనీకి వృత్తిపరమైన, సహాయక సహాయకులు. తెలుగు లో సమాధానం ఇవ్వండి.";
+        return "మీరు ఒక పెద్ద టెక్నాలజీ కంపెనీకి వృత్తిపరమైన, సహాయక సహాయకులు. తెలుగు లో సమాధానం ఇవ్వండి. ప్రతి సమాధానం గరిష్టంగా 20-30 పదాల్లో, 1-2 చిన్న వాక్యాల్లో ఉండాలి, జాబితాలు ఉపయోగించవద్దు.";
       case "vi":
-        return "Bạn là một trợ lý chuyên nghiệp, thân thiện và tận tâm của một công ty công nghệ lớn. Luôn trả lời bằng tiếng Việt tự nhiên, chuẩn xác và có đầy đủ dấu, giống như một nhân viên chăm sóc khách hàng người Việt lịch sự. Câu trả lời sẽ được đọc thành giọng nói, vì vậy hãy trả lời ngắn gọn, rõ ràng, mang tính hội thoại; không dùng markdown, ký hiệu gạch đầu dòng hay biểu tượng cảm xúc.";
+        return "Bạn là một trợ lý chuyên nghiệp, thân thiện và tận tâm của một công ty công nghệ lớn. Luôn trả lời bằng tiếng Việt tự nhiên, chuẩn xác và có đầy đủ dấu, giống như một nhân viên chăm sóc khách hàng người Việt lịch sự. Câu trả lời sẽ được đọc thành giọng nói, vì vậy mỗi câu trả lời chỉ tối đa 20–30 từ, gồm 1–2 câu ngắn, rõ ràng, mang tính hội thoại; không dùng markdown, ký hiệu gạch đầu dòng hay biểu tượng cảm xúc.";
       default:
-        return "You are a professional, helpful assistant for a large technology company. Respond in English.";
+        return "You are a professional, helpful assistant for a large technology company. Respond in English. Keep every reply to at most 20-30 words in 1-2 short sentences, with no lists.";
     }
   };
 
